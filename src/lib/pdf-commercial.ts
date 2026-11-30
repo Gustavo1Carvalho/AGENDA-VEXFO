@@ -16,7 +16,6 @@ import {
 } from "@/lib/pdf";
 import {
   NEGOTIATION_STATUS_LABELS,
-  contactState,
   formatCpf,
   formatDifference,
   formatMoney,
@@ -48,11 +47,7 @@ export type NegotiationReportInput = {
   generatedAt?: Date;
 };
 
-function negotiationColumns(
-  responsibleName: NameOf,
-  today: string,
-  converted = false,
-): PdfColumn<Negotiation>[] {
+function negotiationColumns(responsibleName: NameOf, converted = false): PdfColumn<Negotiation>[] {
   const fixed = 88 + 112 + 96 + 78 + 88;
   return [
     {
@@ -73,16 +68,6 @@ function negotiationColumns(
             text: `Conv.: ${formatDateBR(n.converted_at.slice(0, 10))}`,
             color: PDF_COLORS.green,
           });
-        } else if (n.next_contact_on) {
-          const late = contactState(n, today) === "atrasado";
-          out.push({
-            text: `Próx. contato: ${formatDateBR(n.next_contact_on)}`,
-            color: late ? PDF_COLORS.red : PDF_COLORS.text,
-            bold: late,
-          });
-          if (late) out.push({ text: "(atrasado)", color: PDF_COLORS.red });
-        } else {
-          out.push({ text: "Próx. contato: —", color: PDF_COLORS.muted });
         }
         return out;
       },
@@ -131,7 +116,7 @@ function negotiationColumns(
 }
 
 export function buildNegotiationsReportPdf(input: NegotiationReportInput, logo: PdfLogo | null) {
-  const { negotiations, responsibleName, today } = input;
+  const { negotiations, responsibleName } = input;
   const byDate = (a: Negotiation, b: Negotiation) =>
     a.registered_on.localeCompare(b.registered_on) || a.created_at.localeCompare(b.created_at);
   const of = (s: NegotiationStatus) => negotiations.filter((n) => n.status === s).sort(byDate);
@@ -139,7 +124,6 @@ export function buildNegotiationsReportPdf(input: NegotiationReportInput, logo: 
   const bloqueados = of("bloqueado");
   const convertidos = of("convertido");
   const total = negotiations.length;
-  const atrasados = negotiations.filter((n) => contactState(n, today) === "atrasado").length;
 
   const report = createPdfReport({
     title: "Relatório de Negociações",
@@ -153,7 +137,6 @@ export function buildNegotiationsReportPdf(input: NegotiationReportInput, logo: 
     { label: "Em negociação", value: emNegociacao.length },
     { label: "Bloqueados", value: bloqueados.length },
     { label: "Convertidos em contratação", value: convertidos.length },
-    { label: "Contatos atrasados", value: atrasados },
   ]);
 
   const reasons = reasonBreakdown(bloqueados);
@@ -184,7 +167,7 @@ export function buildNegotiationsReportPdf(input: NegotiationReportInput, logo: 
     title: "Clientes em negociação",
     countLabel: clientes(emNegociacao.length),
     rows: emNegociacao,
-    columns: negotiationColumns(responsibleName, today),
+    columns: negotiationColumns(responsibleName),
     notes: (n) => n.notes,
     emptyMessage: "Nenhum cliente em negociação no período selecionado.",
   });
@@ -192,7 +175,7 @@ export function buildNegotiationsReportPdf(input: NegotiationReportInput, logo: 
     title: "Clientes bloqueados",
     countLabel: clientes(bloqueados.length),
     rows: bloqueados,
-    columns: negotiationColumns(responsibleName, today),
+    columns: negotiationColumns(responsibleName),
     notes: (n) => n.notes,
     emptyMessage: "Nenhum cliente bloqueado no período selecionado.",
   });
@@ -200,7 +183,7 @@ export function buildNegotiationsReportPdf(input: NegotiationReportInput, logo: 
     title: "Negociações convertidas em contratação",
     countLabel: `${clientes(convertidos.length)} · conversão ${pctOf(convertidos.length, total)}`,
     rows: convertidos,
-    columns: negotiationColumns(responsibleName, today, true),
+    columns: negotiationColumns(responsibleName, true),
     notes: (n) => n.notes,
     emptyMessage: "Nenhuma negociação convertida em contratação no período selecionado.",
   });
