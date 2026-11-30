@@ -12,7 +12,6 @@ import { motion } from "framer-motion";
 import {
   AlertTriangle,
   Ban,
-  CalendarClock,
   Eye,
   Filter,
   Handshake,
@@ -359,7 +358,7 @@ export function NegociacoesPage() {
       )}
 
       {/* Indicadores */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      <div className="grid gap-3 sm:grid-cols-3">
         <IndicatorCard
           index={0}
           icon={Handshake}
@@ -388,24 +387,6 @@ export function NegociacoesPage() {
           hint="Motivo: aguardando retorno do cliente"
           active={onlyAwaiting}
           onClick={() => setOnlyAwaiting(!onlyAwaiting)}
-        />
-        <IndicatorCard
-          index={3}
-          icon={CalendarClock}
-          tone={indicators.atrasados ? "destructive" : "success"}
-          label="Contatos pendentes"
-          value={indicators.contatosPendentes}
-          hint={
-            indicators.atrasados ? (
-              <span className="text-destructive font-medium">
-                {indicators.atrasados} atrasado(s)
-              </span>
-            ) : (
-              "Nenhum contato atrasado"
-            )
-          }
-          active={onlyPending}
-          onClick={() => setOnlyPending(!onlyPending)}
         />
       </div>
 
