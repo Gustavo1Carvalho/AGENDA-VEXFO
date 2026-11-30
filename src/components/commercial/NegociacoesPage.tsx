@@ -532,7 +532,6 @@ export function NegociacoesPage() {
                     <th className="text-left px-4 py-3">Responsável</th>
                     <th className="text-left px-4 py-3">Início do contrato</th>
                     <th className="text-left px-4 py-3">Em negociação desde</th>
-                    <th className="text-left px-4 py-3">Próximo contato</th>
                     <th className="text-right px-4 py-3">Ações</th>
                   </tr>
                 </thead>
@@ -577,9 +576,6 @@ export function NegociacoesPage() {
                       </td>
                       <td className="px-4 py-3 whitespace-nowrap">
                         {n.negotiation_started_on ? formatDateBR(n.negotiation_started_on) : "—"}
-                      </td>
-                      <td className="px-4 py-3">
-                        <NextContactBadge date={n.next_contact_on} state={contactState(n, today)} />
                       </td>
                       <td className="px-4 py-3">
                         <div className="flex justify-end gap-1">
@@ -655,10 +651,6 @@ export function NegociacoesPage() {
                     {n.negotiation_started_on ? formatDateBR(n.negotiation_started_on) : "—"}
                   </span>
                   <span>Resp.: {profileName(n.responsible_id)}</span>
-                  <span className="flex items-center gap-1">
-                    Próx.:{" "}
-                    <NextContactBadge date={n.next_contact_on} state={contactState(n, today)} />
-                  </span>
                 </div>
                 <div className="flex justify-end gap-1 pt-1">
                   <Button size="sm" variant="ghost" onClick={() => setDetailsId(n.id)}>
