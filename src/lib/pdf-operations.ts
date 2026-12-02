@@ -57,8 +57,11 @@ export type ReferralReportInput = {
   period: string;
   referrals: Referral[];
   agentName: NameOf;
-  /** "cliente" (padrão): indicações de clientes; "vendedor": indicações de vendedores. */
-  kind?: ReferralKind;
+  /**
+   * "cliente" (padrão): indicações de clientes; "vendedor": de vendedores;
+   * "todos": relatório único com clientes e vendedores.
+   */
+  kind?: ReferralKind | "todos";
   generatedAt?: Date;
 };
 
@@ -125,11 +128,45 @@ function referralColumns(agentName: NameOf, kind: ReferralKind): PdfColumn<Refer
   return bySeller ? columns.filter((c) => c.label !== "Agente responsável") : columns;
 }
 
+const byReferralDate = (a: Referral, b: Referral) =>
+  a.referred_on.localeCompare(b.referred_on) || a.created_at.localeCompare(b.created_at);
+const ind_ = (n: number) => plural(n, "indicação", "indicações");
+
+/** Tabelas "contrataram" e "não contrataram" de um grupo de indicações. */
+function referralTables(
+  report: ReturnType<typeof createPdfReport>,
+  list: Referral[],
+  columns: PdfColumn<Referral>[],
+  suffix = "",
+) {
+  const contrataram = list.filter((r) => r.status === "contratou");
+  const naoContrataram = list.filter((r) => r.status !== "contratou");
+  report.tableSection({
+    title: `Indicações${suffix} que contrataram`,
+    countLabel: ind_(contrataram.length),
+    rows: contrataram,
+    columns,
+    emptyMessage: "Nenhuma indicação convertida em contratação no período selecionado.",
+  });
+  report.tableSection({
+    title: `Indicações${suffix} que não contrataram`,
+    countLabel: ind_(naoContrataram.length),
+    rows: naoContrataram,
+    columns,
+    emptyMessage: "Nenhuma indicação sem contratação no período selecionado.",
+  });
+}
+
+const groupRows = (groups: Array<{ label: string; count: number; contratou: number }>) =>
+  groups.map((a) => ({
+    label: a.label,
+    value: a.count,
+    extra: `${a.contratou} (${pctOf(a.contratou, a.count)})`,
+  }));
+
 export function buildReferralsReportPdf(input: ReferralReportInput, logo: PdfLogo | null) {
-  const list = [...input.referrals].sort(
-    (a, b) =>
-      a.referred_on.localeCompare(b.referred_on) || a.created_at.localeCompare(b.created_at),
-  );
+  if (input.kind === "todos") return buildCombinedReferralsReportPdf(input, logo);
+  const list = [...input.referrals].sort(byReferralDate);
   const kind = input.kind ?? "cliente";
   const bySeller = kind === "vendedor";
   const ind = referralIndicators(list);
@@ -155,11 +192,7 @@ export function buildReferralsReportPdf(input: ReferralReportInput, logo: PdfLog
     {
       title: `Indicações por ${groupLabel.toLowerCase()}`,
       headers: [groupLabel, "Qtd.", "Contrataram"],
-      rows: byAgent.map((a) => ({
-        label: a.label,
-        value: a.count,
-        extra: `${a.contratou} (${pctOf(a.contratou, a.count)})`,
-      })),
+      rows: groupRows(byAgent),
       emptyLabel: "Nenhuma indicação",
       valueWidths: [34, 70],
     },
@@ -175,22 +208,84 @@ export function buildReferralsReportPdf(input: ReferralReportInput, logo: PdfLog
     },
   );
   report.heading("Detalhamento das indicações");
-  const ind_ = (n: number) => plural(n, "indicação", "indicações");
-  const columns = referralColumns(input.agentName, kind);
-  report.tableSection({
-    title: "Indicações que contrataram",
-    countLabel: ind_(ind.contratou),
-    rows: list.filter((r) => r.status === "contratou"),
-    columns,
-    emptyMessage: "Nenhuma indicação convertida em contratação no período selecionado.",
+  referralTables(report, list, referralColumns(input.agentName, kind));
+  return report.finish();
+}
+
+/** Relatório único: indicações de clientes e de vendedores juntas. */
+function buildCombinedReferralsReportPdf(input: ReferralReportInput, logo: PdfLogo | null) {
+  const list = [...input.referrals].sort(byReferralDate);
+  const fromClients = list.filter((r) => !r.seller_id);
+  const fromSellers = list.filter((r) => r.seller_id);
+  const ind = referralIndicators(list);
+  const indClients = referralIndicators(fromClients);
+  const indSellers = referralIndicators(fromSellers);
+  const plans = referralPlans(list);
+
+  const report = createPdfReport({
+    title: "Relatório de Indicações - Clientes e Vendedores",
+    period: input.period,
+    logo,
+    generatedAt: input.generatedAt,
   });
-  report.tableSection({
-    title: "Indicações que não contrataram",
-    countLabel: ind_(ind.naoContratou),
-    rows: list.filter((r) => r.status !== "contratou"),
-    columns,
-    emptyMessage: "Nenhuma indicação sem contratação no período selecionado.",
-  });
+  report.heading("Resumo geral das indicações");
+  report.statCards([
+    { label: "Total de indicações", value: ind.total },
+    { label: "Contrataram", value: ind.contratou },
+    { label: "Não contrataram", value: ind.naoContratou },
+    { label: "Taxa de conversão", value: formatPercent(ind.conversao) },
+    { label: "Indicações de clientes", value: indClients.total },
+    { label: "Indicações de vendedores", value: indSellers.total },
+    { label: "Conversão - clientes", value: formatPercent(indClients.conversao) },
+    { label: "Conversão - vendedores", value: formatPercent(indSellers.conversao) },
+  ]);
+  report.summaryPair(
+    {
+      title: "Indicações por origem",
+      headers: ["Origem", "Qtd.", "Contrataram"],
+      rows: groupRows([
+        { label: "Clientes", count: indClients.total, contratou: indClients.contratou },
+        { label: "Vendedores", count: indSellers.total, contratou: indSellers.contratou },
+      ]),
+      emptyLabel: "Nenhuma indicação",
+      valueWidths: [34, 70],
+    },
+    {
+      title: "Planos contratados por indicação",
+      headers: ["Plano", "Qtd.", "% contratos"],
+      rows: plans.map((p) => ({
+        label: p.label,
+        value: p.count,
+        extra: pctOf(p.count, ind.contratou),
+      })),
+      emptyLabel: "Nenhuma contratação",
+    },
+  );
+  report.summaryPair(
+    {
+      title: "Indicações de clientes por agente",
+      headers: ["Agente", "Qtd.", "Contrataram"],
+      rows: groupRows(referralsByAgent(fromClients, input.agentName)),
+      emptyLabel: "Nenhuma indicação de cliente",
+      valueWidths: [34, 70],
+    },
+    {
+      title: "Indicações por vendedor",
+      headers: ["Vendedor", "Qtd.", "Contrataram"],
+      rows: groupRows(referralsBySeller(fromSellers)),
+      emptyLabel: "Nenhuma indicação de vendedor",
+      valueWidths: [34, 70],
+    },
+  );
+  report.heading(`Indicações de clientes (${ind_(indClients.total)})`);
+  referralTables(report, fromClients, referralColumns(input.agentName, "cliente"), " de clientes");
+  report.heading(`Indicações de vendedores (${ind_(indSellers.total)})`);
+  referralTables(
+    report,
+    fromSellers,
+    referralColumns(input.agentName, "vendedor"),
+    " de vendedores",
+  );
   return report.finish();
 }
 
@@ -396,7 +491,14 @@ export async function downloadReferralsReportPdf(input: ReferralReportInput) {
   const logo = await loadVexfoLogo();
   downloadPdfBytes(
     buildReferralsReportPdf(input, logo),
-    pdfFileName(input.period, input.kind === "vendedor" ? "indicacoes-vendedores" : "indicacoes"),
+    pdfFileName(
+      input.period,
+      input.kind === "vendedor"
+        ? "indicacoes-vendedores"
+        : input.kind === "todos"
+          ? "indicacoes-clientes-e-vendedores"
+          : "indicacoes",
+    ),
   );
 }
 

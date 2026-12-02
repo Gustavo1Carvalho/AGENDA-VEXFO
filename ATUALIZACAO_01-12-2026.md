@@ -31,6 +31,9 @@ as indicações de vendedores e a origem registrada nas OS.
 - **Por vendedores:** mesmos indicadores, gráficos, filtros e PDF, com o vendedor no lugar do cliente indicador.
   - **Vendedores:** o botão abre o cadastro, onde se pode cadastrar, editar, desativar e reativar vendedores. Também mostra quantas indicações cada vendedor fez e quantas contrataram.
   - **Vendedor desativado:** sai do formulário, mas continua no filtro e no histórico.
+- **PDF de indicações:** o botão abre duas opções.
+  - **Somente esta aba:** só clientes ou só vendedores, com os filtros da aba.
+  - **Clientes e vendedores juntos:** um relatório único do mesmo mês/ano, com resumo geral, comparação por origem, planos, quantidade por agente e por vendedor, e o detalhamento de cada grupo.
 
 **Agendar serviço**
 - Quando o tipo é *Instalação*, aparece o campo obrigatório **"Como o cliente chegou até nós?"**, com um complemento opcional.

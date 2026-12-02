@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   BadgeCheck,
   CheckCircle2,
+  ChevronDown,
   Download,
   Filter,
   Loader2,
@@ -21,6 +22,14 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import {
   Dialog,
   DialogContent,
@@ -340,15 +349,20 @@ function ReferralsPanel({
     }
   };
 
-  const exportPdf = async () => {
+  /** "aba": só esta aba (com os filtros dela); "todos": clientes + vendedores do mesmo período. */
+  const exportPdf = async (scope: "aba" | "todos") => {
     setExporting(true);
     try {
-      await downloadReferralsReportPdf({
-        period: periodText,
-        referrals: inPeriod,
-        agentName,
-        kind,
-      });
+      await downloadReferralsReportPdf(
+        scope === "todos"
+          ? {
+              period: periodLabel({ month, year }),
+              referrals: filterReferrals(items, { month, year }),
+              agentName,
+              kind: "todos",
+            }
+          : { period: periodText, referrals: inPeriod, agentName, kind },
+      );
       toast.success("Relatório de indicações gerado.");
     } catch (err) {
       console.error(err);
@@ -378,14 +392,37 @@ function ReferralsPanel({
               Vendedores ({activeSellers.length})
             </Button>
           )}
-          <Button variant="outline" onClick={exportPdf} disabled={exporting || loading}>
-            {exporting ? (
-              <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-            ) : (
-              <Download className="h-4 w-4 mr-2" />
-            )}
-            PDF de indicações
-          </Button>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="outline" disabled={exporting || loading}>
+                {exporting ? (
+                  <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                ) : (
+                  <Download className="h-4 w-4 mr-2" />
+                )}
+                PDF de indicações
+                <ChevronDown className="h-4 w-4 ml-1 opacity-60" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-72">
+              <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">
+                Período: {periodLabel({ month, year })}
+              </DropdownMenuLabel>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onSelect={() => exportPdf("aba")}>
+                {bySeller ? (
+                  <BadgeCheck className="h-4 w-4 mr-2" />
+                ) : (
+                  <UserPlus className="h-4 w-4 mr-2" />
+                )}
+                Somente indicações {bySeller ? "de vendedores" : "de clientes"}
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => exportPdf("todos")}>
+                <Users className="h-4 w-4 mr-2" />
+                Clientes e vendedores juntos
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
           <Button
             onClick={openCreate}
             className="bg-gradient-primary shadow-elegant hover:opacity-95"
