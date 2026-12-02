@@ -138,6 +138,7 @@ function referralTables(
   list: Referral[],
   columns: PdfColumn<Referral>[],
   suffix = "",
+  { onlyContracted = false } = {},
 ) {
   const contrataram = list.filter((r) => r.status === "contratou");
   const naoContrataram = list.filter((r) => r.status !== "contratou");
@@ -148,6 +149,7 @@ function referralTables(
     columns,
     emptyMessage: "Nenhuma indicação convertida em contratação no período selecionado.",
   });
+  if (onlyContracted) return;
   report.tableSection({
     title: `Indicações${suffix} que não contrataram`,
     countLabel: ind_(naoContrataram.length),
@@ -277,14 +279,17 @@ function buildCombinedReferralsReportPdf(input: ReferralReportInput, logo: PdfLo
       valueWidths: [34, 70],
     },
   );
-  report.heading(`Indicações de clientes (${ind_(indClients.total)})`);
-  referralTables(report, fromClients, referralColumns(input.agentName, "cliente"), " de clientes");
-  report.heading(`Indicações de vendedores (${ind_(indSellers.total)})`);
+  // Detalhamento só das contratações (quem não contratou aparece apenas nos totais do resumo).
+  report.heading("Detalhamento das indicações que contrataram");
+  referralTables(report, fromClients, referralColumns(input.agentName, "cliente"), " de clientes", {
+    onlyContracted: true,
+  });
   referralTables(
     report,
     fromSellers,
     referralColumns(input.agentName, "vendedor"),
     " de vendedores",
+    { onlyContracted: true },
   );
   return report.finish();
 }

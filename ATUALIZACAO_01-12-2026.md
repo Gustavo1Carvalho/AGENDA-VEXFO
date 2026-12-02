@@ -33,7 +33,7 @@ as indicações de vendedores e a origem registrada nas OS.
   - **Vendedor desativado:** sai do formulário, mas continua no filtro e no histórico.
 - **PDF de indicações:** o botão abre duas opções.
   - **Somente esta aba:** só clientes ou só vendedores, com os filtros da aba.
-  - **Clientes e vendedores juntos:** um relatório único do mesmo mês/ano, com resumo geral, comparação por origem, planos, quantidade por agente e por vendedor, e o detalhamento de cada grupo.
+  - **Clientes e vendedores juntos:** um relatório único do mesmo mês/ano, com resumo geral, comparação por origem, planos, quantidade por agente e por vendedor, e o detalhamento só das indicações que contrataram (clientes e vendedores). Quem não contratou aparece apenas nos totais.
 
 **Agendar serviço**
 - Quando o tipo é *Instalação*, aparece o campo obrigatório **"Como o cliente chegou até nós?"**, com um complemento opcional.
