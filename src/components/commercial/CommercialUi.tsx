@@ -8,7 +8,16 @@ export {
   StatCard as IndicatorCard,
 } from "@/components/app/PageKit";
 import { useMemo, useState } from "react";
-import { AlertTriangle, CheckCircle2, Search, UserCheck, X } from "lucide-react";
+import {
+  AlertTriangle,
+  CalendarDays,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Search,
+  UserCheck,
+  X,
+} from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -19,7 +28,9 @@ import {
   clientMatchesSearch,
   formatCpf,
   isValidCpf,
+  monthLabel,
   onlyDigits,
+  shiftMonth,
   type Client,
   type ContactState,
   type NegotiationStatus,
@@ -251,6 +262,77 @@ export function ClientFields({
           </Field>
         </div>
       )}
+    </div>
+  );
+}
+
+/**
+ * Barra "Lista do mês": cada mês tem a sua própria lista.
+ * `value` em aaaa-mm; vazio = todos os meses. `today` em aaaa-mm-dd.
+ */
+export function MonthListBar({
+  value,
+  onChange,
+  today,
+  testId,
+}: {
+  value: string;
+  onChange: (month: string) => void;
+  today: string;
+  testId?: string;
+}) {
+  const current = today.slice(0, 7);
+  return (
+    <div
+      className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4 shadow-card sm:flex-row sm:items-center sm:justify-between"
+      data-testid={testId}
+    >
+      <div className="flex items-center gap-2">
+        <CalendarDays className="h-5 w-5 text-primary" />
+        <div>
+          <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+            Lista do mês
+          </p>
+          <p className="font-semibold">{value ? monthLabel(value) : "Todos os meses"}</p>
+        </div>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button
+          size="icon"
+          variant="outline"
+          aria-label="Mês anterior"
+          onClick={() => onChange(shiftMonth(value || current, -1))}
+        >
+          <ChevronLeft className="h-4 w-4" />
+        </Button>
+        <Input
+          type="month"
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          className="w-40"
+          aria-label="Mês da lista"
+        />
+        <Button
+          size="icon"
+          variant="outline"
+          aria-label="Próximo mês"
+          onClick={() => onChange(shiftMonth(value || current, 1))}
+        >
+          <ChevronRight className="h-4 w-4" />
+        </Button>
+        {value !== current && (
+          <Button size="sm" variant="ghost" onClick={() => onChange(current)}>
+            Mês atual
+          </Button>
+        )}
+        <Button
+          size="sm"
+          variant={value ? "ghost" : "secondary"}
+          onClick={() => onChange(value ? "" : current)}
+        >
+          {value ? "Ver todos os meses" : "Voltar para o mês"}
+        </Button>
+      </div>
     </div>
   );
 }

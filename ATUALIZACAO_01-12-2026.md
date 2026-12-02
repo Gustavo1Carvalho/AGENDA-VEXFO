@@ -41,3 +41,8 @@ as indicações de vendedores e a origem registrada nas OS.
 - **Mês da lista:** o cliente entra no mês da **"Data que ficou em negociação"**. Se ela estiver vazia, vale a data do cadastro. No cadastro novo, essa data vem preenchida com hoje.
 - Os indicadores (em negociação, bloqueados, aguardando retorno) consideram apenas o mês selecionado.
 - Os filtros "Cadastro de/até" foram substituídos pela lista do mês.
+
+**Upgrades**
+- Funciona do mesmo jeito: cada mês tem a sua lista, pela **data do upgrade**, com a mesma navegação por mês.
+- Os indicadores (upgrades, aumento de receita e plano mais vendido) consideram o mês selecionado. O card "Total registrado" continua mostrando todos os meses.
+- Os filtros "Upgrade de/até" foram substituídos pela lista do mês.

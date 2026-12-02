@@ -12,9 +12,6 @@ import { motion } from "framer-motion";
 import {
   AlertTriangle,
   Ban,
-  CalendarDays,
-  ChevronLeft,
-  ChevronRight,
   Eye,
   Filter,
   Handshake,
@@ -58,6 +55,7 @@ import {
   Field,
   FormSection,
   IndicatorCard,
+  MonthListBar,
   NegotiationStatusBadge,
   NextContactBadge,
   PageHeader,
@@ -78,7 +76,6 @@ import {
   monthLabel,
   negotiationIndicators,
   negotiationMonth,
-  shiftMonth,
   normalizeText,
   sortNegotiations,
   type Client,
@@ -364,57 +361,7 @@ export function NegociacoesPage() {
       )}
 
       {/* Lista do mês */}
-      <div
-        className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4 shadow-card sm:flex-row sm:items-center sm:justify-between"
-        data-testid="negotiations-month"
-      >
-        <div className="flex items-center gap-2">
-          <CalendarDays className="h-5 w-5 text-primary" />
-          <div>
-            <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
-              Lista do mês
-            </p>
-            <p className="font-semibold">{period ? monthLabel(period) : "Todos os meses"}</p>
-          </div>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            size="icon"
-            variant="outline"
-            aria-label="Mês anterior"
-            onClick={() => setPeriod(shiftMonth(period || today.slice(0, 7), -1))}
-          >
-            <ChevronLeft className="h-4 w-4" />
-          </Button>
-          <Input
-            type="month"
-            value={period}
-            onChange={(e) => setPeriod(e.target.value)}
-            className="w-40"
-            aria-label="Mês da lista"
-          />
-          <Button
-            size="icon"
-            variant="outline"
-            aria-label="Próximo mês"
-            onClick={() => setPeriod(shiftMonth(period || today.slice(0, 7), 1))}
-          >
-            <ChevronRight className="h-4 w-4" />
-          </Button>
-          {period !== today.slice(0, 7) && (
-            <Button size="sm" variant="ghost" onClick={() => setPeriod(today.slice(0, 7))}>
-              Mês atual
-            </Button>
-          )}
-          <Button
-            size="sm"
-            variant={period ? "ghost" : "secondary"}
-            onClick={() => setPeriod(period ? "" : today.slice(0, 7))}
-          >
-            {period ? "Ver todos os meses" : "Voltar para o mês"}
-          </Button>
-        </div>
-      </div>
+      <MonthListBar value={period} onChange={setPeriod} today={today} testId="negotiations-month" />
 
       {/* Indicadores */}
       <div className="grid gap-3 sm:grid-cols-3">

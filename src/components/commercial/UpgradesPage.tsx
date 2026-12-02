@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   ArrowRight,
   CalendarCheck,
+  Database,
   Filter,
   History,
   Loader2,
@@ -43,6 +44,7 @@ import {
   Field,
   FormSection,
   IndicatorCard,
+  MonthListBar,
   PageHeader,
 } from "@/components/commercial/CommercialUi";
 import { NO_RESPONSIBLE, clientToInput, cpfError, emptyClientInput } from "@/lib/commercial-form";
@@ -54,6 +56,7 @@ import {
   formatMoney,
   friendlyDbError,
   knownPlans,
+  monthLabel,
   moneyInputValue,
   monthlyDifference,
   parseMoney,
@@ -106,8 +109,8 @@ export function UpgradesPage() {
   const [search, setSearch] = useState("");
   const [planFilter, setPlanFilter] = useState("all");
   const [respFilter, setRespFilter] = useState("all");
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
+  // Cada mês tem a sua lista de upgrades, pela data do upgrade ("" = todos os meses).
+  const [period, setPeriod] = useState(today.slice(0, 7));
 
   const [form, setForm] = useState<UpForm | null>(null);
   const [editing, setEditing] = useState<PlanUpgrade | null>(null);
@@ -150,39 +153,30 @@ export function UpgradesPage() {
     return (id: string | null) => (id ? (m[id] ?? "Usuário") : "—");
   }, [profiles]);
 
-  const indicators = useMemo(() => upgradeIndicators(items, today), [items, today]);
+  const monthItems = useMemo(
+    () => (period ? items.filter((u) => u.upgrade_date.slice(0, 7) === period) : items),
+    [items, period],
+  );
+  const indicators = useMemo(() => upgradeIndicators(monthItems, today), [monthItems, today]);
   const plans = useMemo(
     () => knownPlans(items.flatMap((u) => [u.previous_plan, u.new_plan])),
     [items],
   );
   const filtered = useMemo(
-    () => filterUpgrades(items, { search, plan: planFilter, responsibleId: respFilter, from, to }),
-    [items, search, planFilter, respFilter, from, to],
+    () => filterUpgrades(monthItems, { search, plan: planFilter, responsibleId: respFilter }),
+    [monthItems, search, planFilter, respFilter],
   );
   const filteredRevenue = useMemo(
     () => filtered.reduce((s, u) => Math.round((s + upgradeDifference(u)) * 100) / 100, 0),
     [filtered],
   );
-  const hasFilters = Boolean(search || planFilter !== "all" || respFilter !== "all" || from || to);
+  const hasFilters = Boolean(search || planFilter !== "all" || respFilter !== "all");
   const clearFilters = () => {
     setSearch("");
     setPlanFilter("all");
     setRespFilter("all");
-    setFrom("");
-    setTo("");
   };
-  const monthRange = () => {
-    const first = `${today.slice(0, 7)}-01`;
-    const [y, m] = today.split("-").map(Number);
-    const last = `${today.slice(0, 7)}-${String(new Date(y, m, 0).getDate()).padStart(2, "0")}`;
-    if (from === first && to === last) {
-      setFrom("");
-      setTo("");
-    } else {
-      setFrom(first);
-      setTo(last);
-    }
-  };
+  const periodName = period ? monthLabel(period) : "todos os meses";
 
   /* ---------------- formulário ---------------- */
   const openCreate = () => {
@@ -245,7 +239,12 @@ export function UpgradesPage() {
         editing,
         form.clientId,
       );
-      toast.success(editing ? "Upgrade atualizado." : "Upgrade registrado.");
+      const listMonth = monthLabel(form.upgrade_date.slice(0, 7));
+      toast.success(
+        editing
+          ? `Upgrade atualizado (lista de ${listMonth}).`
+          : `Upgrade registrado na lista de ${listMonth}.`,
+      );
       setForm(null);
       setEditing(null);
       load();
@@ -286,8 +285,6 @@ export function UpgradesPage() {
     0,
   );
 
-  const isThisMonth = from === `${today.slice(0, 7)}-01`;
-
   return (
     <div className="space-y-6">
       <PageHeader
@@ -314,37 +311,36 @@ export function UpgradesPage() {
         </div>
       )}
 
+      <MonthListBar value={period} onChange={setPeriod} today={today} testId="upgrades-month" />
+
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <IndicatorCard
           index={0}
-          icon={TrendingUp}
-          label="Upgrades realizados"
+          icon={period ? CalendarCheck : TrendingUp}
+          label={period ? "Upgrades no mês" : "Upgrades realizados"}
           value={indicators.total}
-          hint="Total registrado"
+          hint={period ? monthLabel(period) : "Todos os meses"}
         />
         <IndicatorCard
           index={1}
-          icon={CalendarCheck}
+          icon={Wallet}
           tone="success"
-          label="Upgrades no mês"
-          value={indicators.noMes}
-          hint="Clique para filtrar o mês atual"
-          active={isThisMonth}
-          onClick={monthRange}
+          label={period ? "Aumento de receita no mês" : "Aumento mensal de receita"}
+          value={formatMoney(indicators.receitaMensal)}
+          hint={`Soma das diferenças (${periodName})`}
         />
         <IndicatorCard
           index={2}
-          icon={Wallet}
-          tone="success"
-          label="Aumento mensal de receita"
-          value={formatMoney(indicators.receitaMensal)}
-          hint="Soma de todas as diferenças"
+          icon={Database}
+          label="Total registrado"
+          value={items.length}
+          hint="Todos os meses"
         />
         <IndicatorCard
           index={3}
           icon={Trophy}
           tone="warning"
-          label="Plano mais vendido"
+          label={period ? "Plano mais vendido no mês" : "Plano mais vendido"}
           value={<span className="text-xl">{indicators.planoMaisVendido?.label ?? "—"}</span>}
           hint={
             indicators.planoMaisVendido
@@ -390,7 +386,7 @@ export function UpgradesPage() {
             aria-label="Pesquisar upgrades"
           />
         </div>
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="grid grid-cols-2 gap-3">
           <div className="space-y-1.5">
             <Label className="text-xs">Plano</Label>
             <Select value={planFilter} onValueChange={setPlanFilter}>
@@ -424,26 +420,6 @@ export function UpgradesPage() {
               </SelectContent>
             </Select>
           </div>
-          <div className="space-y-1.5">
-            <Label className="text-xs">Upgrade de</Label>
-            <Input
-              type="date"
-              value={from}
-              max={to || undefined}
-              onChange={(e) => setFrom(e.target.value)}
-              aria-label="Upgrade de"
-            />
-          </div>
-          <div className="space-y-1.5">
-            <Label className="text-xs">Upgrade até</Label>
-            <Input
-              type="date"
-              value={to}
-              min={from || undefined}
-              onChange={(e) => setTo(e.target.value)}
-              aria-label="Upgrade até"
-            />
-          </div>
         </div>
       </div>
 
@@ -453,9 +429,11 @@ export function UpgradesPage() {
         </div>
       ) : filtered.length === 0 ? (
         <EmptyState>
-          {items.length
+          {monthItems.length
             ? "Nenhum upgrade encontrado para os filtros selecionados."
-            : "Nenhum upgrade registrado ainda."}
+            : period
+              ? `Nenhum upgrade na lista de ${monthLabel(period)}.`
+              : "Nenhum upgrade registrado ainda."}
         </EmptyState>
       ) : (
         <>
