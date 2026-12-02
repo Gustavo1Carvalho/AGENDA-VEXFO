@@ -12,6 +12,9 @@ import { motion } from "framer-motion";
 import {
   AlertTriangle,
   Ban,
+  CalendarDays,
+  ChevronLeft,
+  ChevronRight,
   Eye,
   Filter,
   Handshake,
@@ -72,7 +75,10 @@ import {
   formatCpf,
   friendlyDbError,
   knownPlans,
+  monthLabel,
   negotiationIndicators,
+  negotiationMonth,
+  shiftMonth,
   normalizeText,
   sortNegotiations,
   type Client,
@@ -127,12 +133,11 @@ export function NegociacoesPage() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
-  // filtros
+  // filtros — cada mês tem a sua lista de clientes em negociação ("" = todos os meses)
+  const [period, setPeriod] = useState(today.slice(0, 7));
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<NegotiationStatus | "all">("all");
   const [respFilter, setRespFilter] = useState<string>("all");
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
   const [onlyPending, setOnlyPending] = useState(false);
   const [onlyAwaiting, setOnlyAwaiting] = useState(false);
 
@@ -184,43 +189,37 @@ export function NegociacoesPage() {
     return (id: string | null) => (id ? (m[id] ?? "Usuário") : "—");
   }, [profiles]);
 
-  const indicators = useMemo(() => negotiationIndicators(items, today), [items, today]);
+  const monthItems = useMemo(
+    () => (period ? items.filter((n) => negotiationMonth(n) === period) : items),
+    [items, period],
+  );
+  const indicators = useMemo(() => negotiationIndicators(monthItems, today), [monthItems, today]);
   const filtered = useMemo(
     () =>
       sortNegotiations(
-        filterNegotiations(items, {
+        filterNegotiations(monthItems, {
           search,
           status: statusFilter,
           responsibleId: respFilter,
-          from,
-          to,
           onlyPending,
           onlyAwaitingReturn: onlyAwaiting,
           today,
         }),
         today,
       ),
-    [items, search, statusFilter, respFilter, from, to, onlyPending, onlyAwaiting, today],
+    [monthItems, search, statusFilter, respFilter, onlyPending, onlyAwaiting, today],
   );
   const plans = useMemo(
     () => knownPlans(items.flatMap((n) => [n.current_plan, n.interested_plan])),
     [items],
   );
   const hasFilters = Boolean(
-    search ||
-    statusFilter !== "all" ||
-    respFilter !== "all" ||
-    from ||
-    to ||
-    onlyPending ||
-    onlyAwaiting,
+    search || statusFilter !== "all" || respFilter !== "all" || onlyPending || onlyAwaiting,
   );
   const clearFilters = () => {
     setSearch("");
     setStatusFilter("all");
     setRespFilter("all");
-    setFrom("");
-    setTo("");
     setOnlyPending(false);
     setOnlyAwaiting(false);
   };
@@ -238,7 +237,7 @@ export function NegociacoesPage() {
       customReason: "",
       responsible_id: me ?? "",
       contract_started_on: "",
-      negotiation_started_on: "",
+      negotiation_started_on: today,
       notes: "",
     });
   };
@@ -290,7 +289,14 @@ export function NegociacoesPage() {
         editing,
         form.clientId,
       );
-      toast.success(editing ? "Cadastro atualizado." : "Cliente cadastrado em negociações.");
+      const listMonth = monthLabel(
+        (form.negotiation_started_on || editing?.registered_on || today).slice(0, 7),
+      );
+      toast.success(
+        editing
+          ? `Cadastro atualizado (lista de ${listMonth}).`
+          : `Cliente cadastrado na lista de ${listMonth}.`,
+      );
       setForm(null);
       setEditing(null);
       load();
@@ -357,6 +363,59 @@ export function NegociacoesPage() {
         </div>
       )}
 
+      {/* Lista do mês */}
+      <div
+        className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4 shadow-card sm:flex-row sm:items-center sm:justify-between"
+        data-testid="negotiations-month"
+      >
+        <div className="flex items-center gap-2">
+          <CalendarDays className="h-5 w-5 text-primary" />
+          <div>
+            <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+              Lista do mês
+            </p>
+            <p className="font-semibold">{period ? monthLabel(period) : "Todos os meses"}</p>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            size="icon"
+            variant="outline"
+            aria-label="Mês anterior"
+            onClick={() => setPeriod(shiftMonth(period || today.slice(0, 7), -1))}
+          >
+            <ChevronLeft className="h-4 w-4" />
+          </Button>
+          <Input
+            type="month"
+            value={period}
+            onChange={(e) => setPeriod(e.target.value)}
+            className="w-40"
+            aria-label="Mês da lista"
+          />
+          <Button
+            size="icon"
+            variant="outline"
+            aria-label="Próximo mês"
+            onClick={() => setPeriod(shiftMonth(period || today.slice(0, 7), 1))}
+          >
+            <ChevronRight className="h-4 w-4" />
+          </Button>
+          {period !== today.slice(0, 7) && (
+            <Button size="sm" variant="ghost" onClick={() => setPeriod(today.slice(0, 7))}>
+              Mês atual
+            </Button>
+          )}
+          <Button
+            size="sm"
+            variant={period ? "ghost" : "secondary"}
+            onClick={() => setPeriod(period ? "" : today.slice(0, 7))}
+          >
+            {period ? "Ver todos os meses" : "Voltar para o mês"}
+          </Button>
+        </div>
+      </div>
+
       {/* Indicadores */}
       <div className="grid gap-3 sm:grid-cols-3">
         <IndicatorCard
@@ -416,7 +475,7 @@ export function NegociacoesPage() {
             aria-label="Pesquisar negociações"
           />
         </div>
-        <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+        <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
           <div className="space-y-1.5">
             <Label className="text-xs">Situação</Label>
             <Select
@@ -453,26 +512,6 @@ export function NegociacoesPage() {
               </SelectContent>
             </Select>
           </div>
-          <div className="space-y-1.5">
-            <Label className="text-xs">Cadastro de</Label>
-            <Input
-              type="date"
-              value={from}
-              max={to || undefined}
-              onChange={(e) => setFrom(e.target.value)}
-              aria-label="Cadastro de"
-            />
-          </div>
-          <div className="space-y-1.5">
-            <Label className="text-xs">Cadastro até</Label>
-            <Input
-              type="date"
-              value={to}
-              min={from || undefined}
-              onChange={(e) => setTo(e.target.value)}
-              aria-label="Cadastro até"
-            />
-          </div>
           <label className="col-span-2 lg:col-span-1 flex items-center gap-2 self-end rounded-md border border-input px-3 h-9 text-sm cursor-pointer">
             <input
               type="checkbox"
@@ -492,9 +531,11 @@ export function NegociacoesPage() {
         </div>
       ) : filtered.length === 0 ? (
         <EmptyState>
-          {items.length
+          {monthItems.length
             ? "Nenhum cliente encontrado para os filtros selecionados."
-            : "Nenhum cliente em negociação cadastrado ainda."}
+            : period
+              ? `Nenhum cliente na lista de negociações de ${monthLabel(period)}.`
+              : "Nenhum cliente em negociação cadastrado ainda."}
         </EmptyState>
       ) : (
         <>
@@ -768,7 +809,10 @@ export function NegociacoesPage() {
                       onChange={(e) => upd("contract_started_on", e.target.value)}
                     />
                   </Field>
-                  <Field label="Data que ficou em negociação">
+                  <Field
+                    label="Data que ficou em negociação"
+                    hint="Define o mês da lista (vazio = data do cadastro)"
+                  >
                     <Input
                       type="date"
                       value={form.negotiation_started_on}

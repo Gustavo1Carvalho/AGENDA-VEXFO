@@ -15,7 +15,15 @@ import type { ServiceOrder } from "@/lib/orders";
 
 type Tables = Database["public"]["Tables"];
 export type ReferralStatus = Database["public"]["Enums"]["referral_status"];
-export type Referral = Tables["referrals"]["Row"] & { referrer: Client | null };
+export type Seller = Tables["sellers"]["Row"];
+export type Referral = Tables["referrals"]["Row"] & {
+  referrer: Client | null;
+  seller: Seller | null;
+};
+/** Quem fez a indicação: um cliente da base ou um vendedor cadastrado. */
+export type ReferralKind = "cliente" | "vendedor";
+export const referralKindOf = (r: Pick<Referral, "seller_id">): ReferralKind =>
+  r.seller_id ? "vendedor" : "cliente";
 export type Cancellation = Tables["cancellations"]["Row"] & { client: Client | null };
 export type RouterSwap = Tables["router_swaps"]["Row"];
 
@@ -74,6 +82,22 @@ export function validateRouterSwap(input: { reason: string; reason_other: string
   if (input.reason === "outro" && !input.reason_other.trim()) return "Explique o motivo da troca.";
   return null;
 }
+
+/** Origem do cliente (como chegou até a VEXFO). O banco aceita texto, para incluir novas opções. */
+export const LEAD_SOURCE_LABELS: Record<string, string> = {
+  indicacao: "Indicação",
+  redes_sociais: "Redes sociais",
+  outro: "Outro",
+};
+export const LEAD_SOURCES = Object.keys(LEAD_SOURCE_LABELS);
+/** Texto de apoio do campo de complemento, por origem. */
+export const LEAD_SOURCE_DETAIL_LABELS: Record<string, string> = {
+  indicacao: "Quem indicou?",
+  redes_sociais: "Qual rede social?",
+  outro: "Qual?",
+};
+export const leadSourceLabel = (s: string | null | undefined) =>
+  s ? (LEAD_SOURCE_LABELS[s] ?? s) : "Não informado";
 
 /* ------------------------------------------------------------------------ */
 /* Utilidades de agregação                                                   */
@@ -153,7 +177,9 @@ const matchesAgent = (agentId: string | null, filter?: string) =>
 /* ------------------------------------------------------------------------ */
 
 export type ReferralFilters = DayMonthYear & {
+  kind?: ReferralKind;
   agentId?: string;
+  sellerId?: string;
   status?: ReferralStatus | "all";
   search?: string;
 };
@@ -163,12 +189,14 @@ export function filterReferrals(list: Referral[], f: ReferralFilters): Referral[
   const digits = onlyDigits(f.search);
   return list.filter((r) => {
     if (!matchesDayMonthYear(r.referred_on, f)) return false;
+    if (f.kind && referralKindOf(r) !== f.kind) return false;
     if (!matchesAgent(r.agent_id, f.agentId)) return false;
+    if (f.sellerId && f.sellerId !== "all" && r.seller_id !== f.sellerId) return false;
     if (f.status && f.status !== "all" && r.status !== f.status) return false;
     if (!q) return true;
     if (clientMatchesSearch(r.referrer, f.search)) return true;
     if (
-      [r.referred_name, r.new_contract_number, r.contracted_plan].some((v) =>
+      [r.referred_name, r.new_contract_number, r.contracted_plan, r.seller?.name].some((v) =>
         normalizeText(v).includes(q),
       )
     )
@@ -209,6 +237,25 @@ export function referralsByAgent(list: Referral[], nameOf: (id: string | null) =
   );
 }
 
+/** Indicações por vendedor, com quantas contrataram. */
+export function referralsBySeller(list: Referral[]) {
+  const map = new Map<string, { label: string; count: number; contratou: number }>();
+  for (const r of list) {
+    if (!r.seller_id) continue;
+    const g = map.get(r.seller_id) ?? {
+      label: r.seller?.name ?? "Vendedor",
+      count: 0,
+      contratou: 0,
+    };
+    g.count++;
+    if (r.status === "contratou") g.contratou++;
+    map.set(r.seller_id, g);
+  }
+  return [...map.values()].sort(
+    (a, b) => b.count - a.count || a.label.localeCompare(b.label, "pt-BR"),
+  );
+}
+
 export type ReferralFormInput = {
   referred_name: string;
   referred_phone: string;
@@ -219,9 +266,17 @@ export type ReferralFormInput = {
   contracted_on: string;
 };
 
-/** Validação: Contratou exige plano, número do novo contrato e data da contratação. */
-export function validateReferral(clientName: string, f: ReferralFormInput): string | null {
-  if (!clientName.trim()) return "Informe o cliente que indicou.";
+/**
+ * Validação: Contratou exige plano, número do novo contrato e data da contratação.
+ * `referrer` é o nome do cliente indicador (aba clientes) ou o id do vendedor (aba vendedores).
+ */
+export function validateReferral(
+  referrer: string,
+  f: ReferralFormInput,
+  kind: ReferralKind = "cliente",
+): string | null {
+  if (!referrer.trim())
+    return kind === "vendedor" ? "Selecione o vendedor." : "Informe o cliente que indicou.";
   if (!f.referred_name.trim()) return "Informe o nome do novo cliente.";
   if (!f.referred_phone.trim()) return "Informe o telefone do novo cliente.";
   if (!f.referred_on) return "Informe a data da indicação.";

@@ -209,7 +209,44 @@ export function negotiationIndicators(list: Negotiation[], today: string) {
   return { emNegociacao, bloqueados, convertidos, aguardandoRetorno, contatosPendentes, atrasados };
 }
 
+/**
+ * Mês (aaaa-mm) da lista em que a negociação aparece: a data em que o cliente ficou em
+ * negociação ou, se não informada, a data do cadastro. Cada mês tem a sua própria lista.
+ */
+export const negotiationMonth = (
+  n: Pick<NegotiationRow, "negotiation_started_on" | "registered_on">,
+) => (n.negotiation_started_on ?? n.registered_on).slice(0, 7);
+
+const MONTH_NAMES = [
+  "Janeiro",
+  "Fevereiro",
+  "Março",
+  "Abril",
+  "Maio",
+  "Junho",
+  "Julho",
+  "Agosto",
+  "Setembro",
+  "Outubro",
+  "Novembro",
+  "Dezembro",
+];
+/** "2026-12" → "Dezembro de 2026". */
+export function monthLabel(ym: string): string {
+  const [y, m] = ym.split("-");
+  const name = MONTH_NAMES[Number(m) - 1];
+  return name && y ? `${name} de ${y}` : ym;
+}
+/** Soma meses a um "aaaa-mm". */
+export function shiftMonth(ym: string, delta: number): string {
+  const [y, m] = ym.split("-").map(Number);
+  const d = new Date(y, m - 1 + delta, 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+}
+
 export type NegotiationFilters = {
+  /** Mês da lista (aaaa-mm). Vazio = todos os meses. */
+  month?: string;
   search?: string;
   status?: NegotiationStatus | "all";
   responsibleId?: string | "all";
@@ -234,6 +271,7 @@ export function clientMatchesSearch(client: Client | null, search: string | unde
 
 export function filterNegotiations(list: Negotiation[], f: NegotiationFilters): Negotiation[] {
   return list.filter((n) => {
+    if (f.month && negotiationMonth(n) !== f.month) return false;
     if (f.status && f.status !== "all" && n.status !== f.status) return false;
     if (f.responsibleId && f.responsibleId !== "all") {
       if (f.responsibleId === "none" ? n.responsible_id : n.responsible_id !== f.responsibleId)
@@ -365,6 +403,7 @@ export function friendlyDbError(error: unknown): string {
   const e = error as { code?: string; message?: string } | null;
   const msg = e?.message ?? String(error ?? "Erro desconhecido");
   if (e?.code === "23505" || /duplicate key/i.test(msg)) {
+    if (/sellers_name/i.test(msg)) return "Já existe um vendedor cadastrado com este nome.";
     if (/cpf/i.test(msg)) return "Já existe um cliente cadastrado com este CPF.";
     if (/client_code/i.test(msg))
       return "Já existe um cliente cadastrado com este número de contrato.";
@@ -374,6 +413,11 @@ export function friendlyDbError(error: unknown): string {
     return "Este registro está vinculado a outros dados e não pode ser removido.";
   if (e?.code === "42501" || /row-level security|permission denied/i.test(msg))
     return "Você não tem permissão para esta ação.";
+  if (
+    /sellers|seller_id|lead_source/i.test(msg) &&
+    /could not find|schema cache|does not exist/i.test(msg)
+  )
+    return "Os vendedores e a origem do cliente ainda não foram criados no banco. Aplique a migration 20261201120000.";
   if (e?.code === "PGRST205" || /could not find the table|schema cache/i.test(msg))
     return "As tabelas dos módulos comerciais ainda não foram criadas no banco. Aplique a migration 20261111120000.";
   return msg;

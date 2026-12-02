@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react
 import { motion } from "framer-motion";
 import {
   AlertTriangle,
+  BadgeCheck,
   CheckCircle2,
   Download,
   Filter,
@@ -12,12 +13,14 @@ import {
   RotateCcw,
   Search,
   UserPlus,
+  Users,
   XCircle,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   Dialog,
   DialogContent,
@@ -55,10 +58,13 @@ import {
   referralIndicators,
   referralPlans,
   referralsByAgent,
+  referralsBySeller,
   validateReferral,
   type Referral,
   type ReferralFormInput,
+  type ReferralKind,
   type ReferralStatus,
+  type Seller,
 } from "@/lib/operations";
 import { downloadReferralsReportPdf } from "@/lib/pdf-operations";
 import { formatDateBR, getLocalDateInputValue } from "@/lib/date";
@@ -67,6 +73,7 @@ import { cn } from "@/lib/utils";
 type RefForm = ReferralFormInput & {
   referrer: ClientInput;
   referrerId: string | null;
+  seller_id: string;
   agent_id: string;
 };
 
@@ -84,34 +91,27 @@ export function StatusPill({ status }: { status: ReferralStatus }) {
   );
 }
 
+/** Indicações: abas "Por clientes" e "Por vendedores" (com cadastro de vendedores). */
 export function IndicacoesPage() {
-  const today = getLocalDateInputValue();
   const [items, setItems] = useState<Referral[]>([]);
   const [clients, setClients] = useState<Client[]>([]);
+  const [sellers, setSellers] = useState<Seller[]>([]);
   const [profiles, setProfiles] = useState<ProfileOption[]>([]);
   const [me, setMe] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
-
-  const [month, setMonth] = useState(today.slice(5, 7));
-  const [year, setYear] = useState(today.slice(0, 4));
-  const [agent, setAgent] = useState("all");
-  const [statusFilter, setStatusFilter] = useState<ReferralStatus | "all">("all");
-  const [search, setSearch] = useState("");
-
-  const [form, setForm] = useState<RefForm | null>(null);
-  const [editing, setEditing] = useState<Referral | null>(null);
-  const [saving, setSaving] = useState(false);
-  const [exporting, setExporting] = useState(false);
+  const [tab, setTab] = useState<ReferralKind>("cliente");
 
   const load = useCallback(async () => {
     try {
-      const [refs, cls] = await Promise.all([
+      const [refs, cls, sls] = await Promise.all([
         operationsApi.listReferrals(),
         commercialApi.listClients(),
+        operationsApi.listSellers(),
       ]);
       setItems(refs);
       setClients(cls);
+      setSellers(sls);
       setLoadError(null);
     } catch (err) {
       setLoadError(friendlyDbError(err));
@@ -127,8 +127,95 @@ export function IndicacoesPage() {
       .listProfiles()
       .then(setProfiles)
       .catch(() => setProfiles([]));
-    return commercialApi.subscribe("indicacoes", ["referrals", "clients"], load);
+    return commercialApi.subscribe("indicacoes", ["referrals", "clients", "sellers"], load);
   }, [load]);
+
+  const counts = useMemo(() => {
+    let vendedor = 0;
+    for (const r of items) if (r.seller_id) vendedor++;
+    return { cliente: items.length - vendedor, vendedor };
+  }, [items]);
+
+  const shared = { items, clients, sellers, profiles, me, loading, reload: load };
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        icon={UserPlus}
+        title="Indicações"
+        subtitle="Novos clientes indicados por clientes da VEXFO Fibra e por vendedores"
+      />
+
+      {loadError && (
+        <div className="flex items-start gap-3 rounded-xl border border-destructive/40 bg-destructive/10 p-4 text-sm">
+          <AlertTriangle className="h-5 w-5 shrink-0 text-destructive" />
+          <div>
+            <p className="font-medium">Não foi possível carregar as indicações.</p>
+            <p className="text-muted-foreground">{loadError}</p>
+          </div>
+        </div>
+      )}
+
+      <Tabs value={tab} onValueChange={(v) => setTab(v as ReferralKind)} className="space-y-6">
+        <TabsList className="h-10 w-full sm:w-auto">
+          <TabsTrigger value="cliente" className="flex-1 sm:flex-none gap-2 px-4">
+            <UserPlus className="h-4 w-4" />
+            Por clientes
+            <span className="rounded-full bg-muted px-1.5 text-xs">{counts.cliente}</span>
+          </TabsTrigger>
+          <TabsTrigger value="vendedor" className="flex-1 sm:flex-none gap-2 px-4">
+            <BadgeCheck className="h-4 w-4" />
+            Por vendedores
+            <span className="rounded-full bg-muted px-1.5 text-xs">{counts.vendedor}</span>
+          </TabsTrigger>
+        </TabsList>
+        <TabsContent value="cliente" className="mt-0">
+          <ReferralsPanel kind="cliente" {...shared} />
+        </TabsContent>
+        <TabsContent value="vendedor" className="mt-0">
+          <ReferralsPanel kind="vendedor" {...shared} />
+        </TabsContent>
+      </Tabs>
+    </div>
+  );
+}
+
+type PanelProps = {
+  kind: ReferralKind;
+  items: Referral[];
+  clients: Client[];
+  sellers: Seller[];
+  profiles: ProfileOption[];
+  me: string | null;
+  loading: boolean;
+  reload: () => void;
+};
+
+function ReferralsPanel({
+  kind,
+  items,
+  clients,
+  sellers,
+  profiles,
+  me,
+  loading,
+  reload,
+}: PanelProps) {
+  const today = getLocalDateInputValue();
+  const bySeller = kind === "vendedor";
+
+  const [month, setMonth] = useState(today.slice(5, 7));
+  const [year, setYear] = useState(today.slice(0, 4));
+  const [agent, setAgent] = useState("all");
+  const [seller, setSeller] = useState("all");
+  const [statusFilter, setStatusFilter] = useState<ReferralStatus | "all">("all");
+  const [search, setSearch] = useState("");
+
+  const [form, setForm] = useState<RefForm | null>(null);
+  const [editing, setEditing] = useState<Referral | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [sellersOpen, setSellersOpen] = useState(false);
 
   const agentName = useMemo(() => {
     const m: Record<string, string> = {};
@@ -137,40 +224,64 @@ export function IndicacoesPage() {
     });
     return (id: string | null) => (id ? (m[id] ?? "Usuário") : "Sem agente");
   }, [profiles]);
+  const sellerName = useMemo(() => {
+    const m: Record<string, string> = {};
+    sellers.forEach((s) => {
+      m[s.id] = s.name;
+    });
+    return (id: string | null) => (id ? (m[id] ?? "Vendedor") : "—");
+  }, [sellers]);
+  const activeSellers = sellers.filter((s) => s.active);
 
-  // Painel: período (mês/ano) + agente. Listagem: também status e pesquisa.
-  const inPeriod = useMemo(
-    () => filterReferrals(items, { month, year, agentId: agent }),
-    [items, month, year, agent],
+  const ofKind = useMemo(
+    () =>
+      filterReferrals(items, {
+        kind,
+        agentId: bySeller ? undefined : agent,
+        sellerId: bySeller ? seller : undefined,
+      }),
+    [items, kind, bySeller, agent, seller],
   );
+  // Painel: período (mês/ano) + agente/vendedor. Listagem: também status e pesquisa.
+  const inPeriod = useMemo(() => filterReferrals(ofKind, { month, year }), [ofKind, month, year]);
   const listed = useMemo(
     () => filterReferrals(inPeriod, { status: statusFilter, search }),
     [inPeriod, statusFilter, search],
   );
   const ind = referralIndicators(inPeriod);
-  const byAgent = referralsByAgent(inPeriod, agentName);
+  const byGroup = bySeller ? referralsBySeller(inPeriod) : referralsByAgent(inPeriod, agentName);
   const plans = referralPlans(inPeriod);
   const historyYear = year || today.slice(0, 4);
   const history = useMemo(
     () =>
-      monthlyHistory(
-        filterReferrals(items, { agentId: agent }),
-        (r) => r.referred_on,
-        historyYear,
-        { contrataram: (r) => r.status === "contratou" },
-      ),
-    [items, agent, historyYear],
+      monthlyHistory(ofKind, (r) => r.referred_on, historyYear, {
+        contrataram: (r) => r.status === "contratou",
+      }),
+    [ofKind, historyYear],
   );
-  const periodText = `${periodLabel({ month, year })}${agent !== "all" ? ` - Agente: ${agentName(agent === NO_RESPONSIBLE ? null : agent)}` : ""}`;
+  const groupFilterText = bySeller
+    ? seller !== "all"
+      ? ` - Vendedor: ${sellerName(seller)}`
+      : ""
+    : agent !== "all"
+      ? ` - Agente: ${agentName(agent === NO_RESPONSIBLE ? null : agent)}`
+      : "";
+  const periodText = `${periodLabel({ month, year })}${groupFilterText}`;
   const hasListFilters = Boolean(statusFilter !== "all" || search);
 
   /* ---------------- formulário ---------------- */
   const openCreate = () => {
+    if (bySeller && !activeSellers.length) {
+      toast.error("Cadastre um vendedor antes de registrar indicações por vendedor.");
+      setSellersOpen(true);
+      return;
+    }
     setEditing(null);
     setForm({
       referrer: emptyClientInput(),
       referrerId: null,
-      agent_id: me ?? "",
+      seller_id: bySeller && seller !== "all" ? seller : "",
+      agent_id: bySeller ? "" : (me ?? ""),
       referred_name: "",
       referred_phone: "",
       referred_on: today,
@@ -185,6 +296,7 @@ export function IndicacoesPage() {
     setForm({
       referrer: clientToInput(r.referrer),
       referrerId: r.referrer_client_id,
+      seller_id: r.seller_id ?? "",
       agent_id: r.agent_id ?? "",
       referred_name: r.referred_name,
       referred_phone: r.referred_phone,
@@ -201,29 +313,26 @@ export function IndicacoesPage() {
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (!form) return;
-    const error = validateReferral(form.referrer.name, form);
+    const error = validateReferral(bySeller ? form.seller_id : form.referrer.name, form, kind);
     if (error) return toast.error(error);
     setSaving(true);
     try {
-      await operationsApi.saveReferral(
-        form.referrer,
-        {
-          agent_id: form.agent_id,
-          referred_name: form.referred_name,
-          referred_phone: form.referred_phone,
-          referred_on: form.referred_on,
-          status: form.status as ReferralStatus,
-          contracted_plan: form.contracted_plan,
-          new_contract_number: form.new_contract_number,
-          contracted_on: form.contracted_on,
-        },
-        editing,
-        form.referrerId,
-      );
+      const input = {
+        agent_id: form.agent_id,
+        referred_name: form.referred_name,
+        referred_phone: form.referred_phone,
+        referred_on: form.referred_on,
+        status: form.status as ReferralStatus,
+        contracted_plan: form.contracted_plan,
+        new_contract_number: form.new_contract_number,
+        contracted_on: form.contracted_on,
+      };
+      if (bySeller) await operationsApi.saveSellerReferral(form.seller_id, input, editing);
+      else await operationsApi.saveReferral(form.referrer, input, editing, form.referrerId);
       toast.success(editing ? "Indicação atualizada." : "Indicação cadastrada.");
       setForm(null);
       setEditing(null);
-      load();
+      reload();
     } catch (err) {
       toast.error(friendlyDbError(err));
     } finally {
@@ -234,7 +343,12 @@ export function IndicacoesPage() {
   const exportPdf = async () => {
     setExporting(true);
     try {
-      await downloadReferralsReportPdf({ period: periodText, referrals: inPeriod, agentName });
+      await downloadReferralsReportPdf({
+        period: periodText,
+        referrals: inPeriod,
+        agentName,
+        kind,
+      });
       toast.success("Relatório de indicações gerado.");
     } catch (err) {
       console.error(err);
@@ -245,40 +359,52 @@ export function IndicacoesPage() {
   };
 
   const contratou = form?.status === "contratou";
+  // No formulário: vendedores ativos + o vendedor atual da indicação (mesmo se desativado).
+  const formSellers = sellers.filter((s) => s.active || s.id === form?.seller_id);
 
   return (
     <div className="space-y-6">
-      <PageHeader
-        icon={UserPlus}
-        title="Indicações"
-        subtitle="Clientes que indicaram novos clientes para a VEXFO Fibra"
-        action={
-          <div className="flex flex-col sm:flex-row gap-2">
-            <Button variant="outline" onClick={exportPdf} disabled={exporting || loading}>
-              {exporting ? (
-                <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-              ) : (
-                <Download className="h-4 w-4 mr-2" />
-              )}
-              PDF de indicações
+      {/* Ações */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <p className="text-sm text-muted-foreground">
+          {bySeller
+            ? "Novos clientes trazidos pelos vendedores cadastrados."
+            : "Clientes que indicaram novos clientes para a VEXFO Fibra."}
+        </p>
+        <div className="flex flex-col sm:flex-row gap-2">
+          {bySeller && (
+            <Button variant="outline" onClick={() => setSellersOpen(true)}>
+              <Users className="h-4 w-4 mr-2" />
+              Vendedores ({activeSellers.length})
             </Button>
-            <Button
-              onClick={openCreate}
-              className="bg-gradient-primary shadow-elegant hover:opacity-95"
-            >
-              <Plus className="h-4 w-4 mr-2" /> Nova indicação
-            </Button>
-          </div>
-        }
-      />
+          )}
+          <Button variant="outline" onClick={exportPdf} disabled={exporting || loading}>
+            {exporting ? (
+              <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+            ) : (
+              <Download className="h-4 w-4 mr-2" />
+            )}
+            PDF de indicações
+          </Button>
+          <Button
+            onClick={openCreate}
+            className="bg-gradient-primary shadow-elegant hover:opacity-95"
+          >
+            <Plus className="h-4 w-4 mr-2" /> Nova indicação
+          </Button>
+        </div>
+      </div>
 
-      {loadError && (
-        <div className="flex items-start gap-3 rounded-xl border border-destructive/40 bg-destructive/10 p-4 text-sm">
-          <AlertTriangle className="h-5 w-5 shrink-0 text-destructive" />
-          <div>
-            <p className="font-medium">Não foi possível carregar as indicações.</p>
-            <p className="text-muted-foreground">{loadError}</p>
-          </div>
+      {bySeller && !loading && !sellers.length && (
+        <div className="flex flex-col sm:flex-row sm:items-center gap-3 rounded-xl border border-primary/30 bg-primary/5 p-4 text-sm">
+          <Users className="h-5 w-5 shrink-0 text-primary" />
+          <p className="flex-1">
+            Nenhum vendedor cadastrado ainda. Cadastre os vendedores para registrar as indicações
+            feitas por eles.
+          </p>
+          <Button size="sm" onClick={() => setSellersOpen(true)}>
+            <Plus className="h-4 w-4 mr-1" /> Cadastrar vendedor
+          </Button>
         </div>
       )}
 
@@ -318,21 +444,43 @@ export function IndicacoesPage() {
             />
           </div>
           <div className="space-y-1.5 col-span-2 sm:col-span-1">
-            <Label className="text-xs">Agente responsável</Label>
-            <Select value={agent} onValueChange={setAgent}>
-              <SelectTrigger aria-label="Agente responsável">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">Todos</SelectItem>
-                <SelectItem value={NO_RESPONSIBLE}>Sem agente</SelectItem>
-                {profiles.map((p) => (
-                  <SelectItem key={p.id} value={p.id}>
-                    {p.full_name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            {bySeller ? (
+              <>
+                <Label className="text-xs">Vendedor</Label>
+                <Select value={seller} onValueChange={setSeller}>
+                  <SelectTrigger aria-label="Vendedor">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">Todos</SelectItem>
+                    {sellers.map((s) => (
+                      <SelectItem key={s.id} value={s.id}>
+                        {s.name}
+                        {s.active ? "" : " (inativo)"}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </>
+            ) : (
+              <>
+                <Label className="text-xs">Agente responsável</Label>
+                <Select value={agent} onValueChange={setAgent}>
+                  <SelectTrigger aria-label="Agente responsável">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">Todos</SelectItem>
+                    <SelectItem value={NO_RESPONSIBLE}>Sem agente</SelectItem>
+                    {profiles.map((p) => (
+                      <SelectItem key={p.id} value={p.id}>
+                        {p.full_name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </>
+            )}
           </div>
         </div>
         <p className="mt-3 text-xs text-muted-foreground">
@@ -345,7 +493,7 @@ export function IndicacoesPage() {
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <IndicatorCard
           index={0}
-          icon={UserPlus}
+          icon={bySeller ? BadgeCheck : UserPlus}
           label={month && year ? "Indicações no mês" : "Indicações no período"}
           value={ind.total}
         />
@@ -384,7 +532,7 @@ export function IndicacoesPage() {
         <ChartCard
           title={`Histórico mensal (${historyYear})`}
           className="lg:col-span-2"
-          testId="referrals-history"
+          testId={`referrals-history-${kind}`}
         >
           <MonthlyChart
             data={history}
@@ -394,9 +542,12 @@ export function IndicacoesPage() {
             ]}
           />
         </ChartCard>
-        <ChartCard title="Indicações por agente" testId="referrals-by-agent">
+        <ChartCard
+          title={bySeller ? "Indicações por vendedor" : "Indicações por agente"}
+          testId={`referrals-by-group-${kind}`}
+        >
           <BarList
-            items={byAgent.map((a) => ({
+            items={byGroup.map((a) => ({
               label: a.label,
               count: a.count,
               extra: `${a.contratou} contrataram`,
@@ -407,7 +558,7 @@ export function IndicacoesPage() {
         <ChartCard
           title="Planos contratados por indicação"
           className="lg:col-span-3"
-          testId="referrals-plans"
+          testId={`referrals-plans-${kind}`}
         >
           <BarList items={plans} empty="Nenhuma contratação por indicação no período." />
         </ChartCard>
@@ -420,7 +571,11 @@ export function IndicacoesPage() {
           <Input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Pesquisar por cliente, contrato, novo cliente ou telefone"
+            placeholder={
+              bySeller
+                ? "Pesquisar por vendedor, novo cliente, contrato ou telefone"
+                : "Pesquisar por cliente, contrato, novo cliente ou telefone"
+            }
             className="pl-9"
             aria-label="Pesquisar indicações"
           />
@@ -458,9 +613,11 @@ export function IndicacoesPage() {
         </div>
       ) : listed.length === 0 ? (
         <EmptyState>
-          {items.length
+          {ofKind.length
             ? "Nenhuma indicação encontrada para os filtros selecionados."
-            : "Nenhuma indicação cadastrada ainda."}
+            : bySeller
+              ? "Nenhuma indicação de vendedor cadastrada ainda."
+              : "Nenhuma indicação cadastrada ainda."}
         </EmptyState>
       ) : (
         <>
@@ -472,9 +629,11 @@ export function IndicacoesPage() {
               <table className="w-full text-sm">
                 <thead className="bg-muted/50 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
                   <tr>
-                    <th className="text-left px-3 py-3">Cliente que indicou</th>
+                    <th className="text-left px-3 py-3">
+                      {bySeller ? "Vendedor" : "Cliente que indicou"}
+                    </th>
                     <th className="text-left px-3 py-3">Novo cliente</th>
-                    <th className="text-left px-3 py-3">Agente</th>
+                    {!bySeller && <th className="text-left px-3 py-3">Agente</th>}
                     <th className="text-left px-3 py-3">Indicação</th>
                     <th className="text-left px-3 py-3">Status</th>
                     <th className="text-left px-3 py-3">Plano contratado</th>
@@ -489,18 +648,33 @@ export function IndicacoesPage() {
                     return (
                       <tr key={r.id} className="hover:bg-accent/20" data-testid="referral-row">
                         <td className="px-3 py-3">
-                          <p className="font-medium">{r.referrer?.name ?? "—"}</p>
-                          <p className="text-xs text-muted-foreground">
-                            {r.referrer?.client_code
-                              ? `Contrato ${r.referrer.client_code}`
-                              : "Contrato não informado"}
-                          </p>
+                          {bySeller ? (
+                            <>
+                              <p className="font-medium">{r.seller?.name ?? "—"}</p>
+                              {r.seller?.phone && (
+                                <p className="text-xs text-muted-foreground">{r.seller.phone}</p>
+                              )}
+                            </>
+                          ) : (
+                            <>
+                              <p className="font-medium">{r.referrer?.name ?? "—"}</p>
+                              <p className="text-xs text-muted-foreground">
+                                {r.referrer?.client_code
+                                  ? `Contrato ${r.referrer.client_code}`
+                                  : "Contrato não informado"}
+                              </p>
+                            </>
+                          )}
                         </td>
                         <td className="px-3 py-3">
                           <p className="font-medium">{r.referred_name}</p>
                           <p className="text-xs text-muted-foreground">{r.referred_phone}</p>
                         </td>
-                        <td className="px-3 py-3 text-muted-foreground">{agentName(r.agent_id)}</td>
+                        {!bySeller && (
+                          <td className="px-3 py-3 text-muted-foreground">
+                            {agentName(r.agent_id)}
+                          </td>
+                        )}
                         <td className="px-3 py-3 whitespace-nowrap">
                           {formatDateBR(r.referred_on)}
                         </td>
@@ -547,12 +721,20 @@ export function IndicacoesPage() {
                   <StatusPill status={r.status} />
                 </div>
                 <p className="text-sm">
-                  Indicado por <strong>{r.referrer?.name ?? "—"}</strong>
-                  {r.referrer?.client_code ? ` (contrato ${r.referrer.client_code})` : ""}
+                  {bySeller ? (
+                    <>
+                      Vendedor <strong>{r.seller?.name ?? "—"}</strong>
+                    </>
+                  ) : (
+                    <>
+                      Indicado por <strong>{r.referrer?.name ?? "—"}</strong>
+                      {r.referrer?.client_code ? ` (contrato ${r.referrer.client_code})` : ""}
+                    </>
+                  )}
                 </p>
                 <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
                   <span>Indicação: {formatDateBR(r.referred_on)}</span>
-                  <span>Agente: {agentName(r.agent_id)}</span>
+                  {!bySeller && <span>Agente: {agentName(r.agent_id)}</span>}
                   {r.status === "contratou" && (
                     <span>
                       {r.contracted_plan} · contrato {r.new_contract_number}
@@ -584,41 +766,64 @@ export function IndicacoesPage() {
       >
         <DialogContent className="grid-cols-1 max-w-3xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>{editing ? "Editar indicação" : "Nova indicação"}</DialogTitle>
+            <DialogTitle>
+              {editing ? "Editar indicação" : "Nova indicação"}
+              {bySeller ? " de vendedor" : ""}
+            </DialogTitle>
             <DialogDescription>Campos com * são obrigatórios.</DialogDescription>
           </DialogHeader>
           {form && (
             <form onSubmit={submit} className="space-y-6" aria-label="Formulário de indicação">
-              <FormSection title="Cliente que indicou">
-                <ClientFields
-                  value={form.referrer}
-                  onChange={(c) => upd("referrer", c)}
-                  clients={clients}
-                  selectedId={form.referrerId}
-                  onSelect={(c) => upd("referrerId", c?.id ?? null)}
-                  contractOnly
-                  nameLabel="Nome do cliente indicador *"
-                  contractLabel="Número do contrato do indicador"
-                />
-                <Field label="Agente responsável pela indicação">
-                  <Select
-                    value={form.agent_id || NO_RESPONSIBLE}
-                    onValueChange={(v) => upd("agent_id", v === NO_RESPONSIBLE ? "" : v)}
-                  >
-                    <SelectTrigger aria-label="Agente responsável pela indicação">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value={NO_RESPONSIBLE}>Sem agente</SelectItem>
-                      {profiles.map((p) => (
-                        <SelectItem key={p.id} value={p.id}>
-                          {p.full_name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </Field>
-              </FormSection>
+              {bySeller ? (
+                <FormSection title="Vendedor">
+                  <Field label="Vendedor que indicou *">
+                    <Select value={form.seller_id} onValueChange={(v) => upd("seller_id", v)}>
+                      <SelectTrigger aria-label="Vendedor que indicou">
+                        <SelectValue placeholder="Selecione o vendedor" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {formSellers.map((s) => (
+                          <SelectItem key={s.id} value={s.id}>
+                            {s.name}
+                            {s.active ? "" : " (inativo)"}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </Field>
+                </FormSection>
+              ) : (
+                <FormSection title="Cliente que indicou">
+                  <ClientFields
+                    value={form.referrer}
+                    onChange={(c) => upd("referrer", c)}
+                    clients={clients}
+                    selectedId={form.referrerId}
+                    onSelect={(c) => upd("referrerId", c?.id ?? null)}
+                    contractOnly
+                    nameLabel="Nome do cliente indicador *"
+                    contractLabel="Número do contrato do indicador"
+                  />
+                  <Field label="Agente responsável pela indicação">
+                    <Select
+                      value={form.agent_id || NO_RESPONSIBLE}
+                      onValueChange={(v) => upd("agent_id", v === NO_RESPONSIBLE ? "" : v)}
+                    >
+                      <SelectTrigger aria-label="Agente responsável pela indicação">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value={NO_RESPONSIBLE}>Sem agente</SelectItem>
+                        {profiles.map((p) => (
+                          <SelectItem key={p.id} value={p.id}>
+                            {p.full_name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </Field>
+                </FormSection>
+              )}
 
               <FormSection title="Novo cliente indicado">
                 <div className="grid sm:grid-cols-3 gap-4">
@@ -747,6 +952,189 @@ export function IndicacoesPage() {
           )}
         </DialogContent>
       </Dialog>
+
+      {bySeller && (
+        <SellersDialog
+          open={sellersOpen}
+          onOpenChange={setSellersOpen}
+          sellers={sellers}
+          referrals={items}
+          reload={reload}
+        />
+      )}
     </div>
+  );
+}
+
+/* ---------------- Cadastro de vendedores ---------------- */
+
+type SellerForm = { name: string; phone: string; active: boolean };
+
+function SellersDialog({
+  open,
+  onOpenChange,
+  sellers,
+  referrals,
+  reload,
+}: {
+  open: boolean;
+  onOpenChange: (o: boolean) => void;
+  sellers: Seller[];
+  referrals: Referral[];
+  reload: () => void;
+}) {
+  const empty: SellerForm = { name: "", phone: "", active: true };
+  const [form, setForm] = useState<SellerForm>(empty);
+  const [editing, setEditing] = useState<Seller | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  const totals = useMemo(() => {
+    const m: Record<string, { total: number; contratou: number }> = {};
+    for (const r of referrals) {
+      if (!r.seller_id) continue;
+      const g = (m[r.seller_id] ??= { total: 0, contratou: 0 });
+      g.total++;
+      if (r.status === "contratou") g.contratou++;
+    }
+    return m;
+  }, [referrals]);
+
+  const reset = () => {
+    setForm(empty);
+    setEditing(null);
+  };
+
+  const save = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!form.name.trim()) return toast.error("Informe o nome do vendedor.");
+    setSaving(true);
+    try {
+      await operationsApi.saveSeller(form, editing);
+      toast.success(editing ? "Vendedor atualizado." : "Vendedor cadastrado.");
+      reset();
+      reload();
+    } catch (err) {
+      toast.error(friendlyDbError(err));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const toggleActive = async (s: Seller) => {
+    try {
+      await operationsApi.saveSeller({ name: s.name, phone: s.phone ?? "", active: !s.active }, s);
+      toast.success(s.active ? "Vendedor desativado." : "Vendedor reativado.");
+      reload();
+    } catch (err) {
+      toast.error(friendlyDbError(err));
+    }
+  };
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(o) => {
+        if (!o) reset();
+        onOpenChange(o);
+      }}
+    >
+      <DialogContent className="grid-cols-1 max-w-2xl max-h-[90vh] overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>Vendedores</DialogTitle>
+          <DialogDescription>
+            Cadastre os vendedores que trazem novos clientes. Vendedores desativados deixam de
+            aparecer no formulário, mas o histórico de indicações é mantido.
+          </DialogDescription>
+        </DialogHeader>
+
+        <form
+          onSubmit={save}
+          className="grid sm:grid-cols-[1fr_180px_auto] gap-3 items-end rounded-lg border border-border p-4"
+          aria-label="Formulário de vendedor"
+        >
+          <Field label={editing ? "Nome (editando) *" : "Nome do vendedor *"}>
+            <Input
+              required
+              value={form.name}
+              onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
+              placeholder="Ex.: João Silva"
+            />
+          </Field>
+          <Field label="Telefone">
+            <Input
+              inputMode="tel"
+              value={form.phone}
+              onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value }))}
+              placeholder="(98) 99999-9999"
+            />
+          </Field>
+          <div className="flex gap-2">
+            {editing && (
+              <Button type="button" variant="ghost" onClick={reset}>
+                Cancelar
+              </Button>
+            )}
+            <Button type="submit" disabled={saving} className="bg-gradient-primary">
+              {saving ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : editing ? (
+                "Salvar"
+              ) : (
+                <>
+                  <Plus className="h-4 w-4 mr-1" /> Cadastrar
+                </>
+              )}
+            </Button>
+          </div>
+        </form>
+
+        {sellers.length === 0 ? (
+          <EmptyState>Nenhum vendedor cadastrado ainda.</EmptyState>
+        ) : (
+          <ul className="divide-y divide-border rounded-lg border border-border">
+            {sellers.map((s) => {
+              const t = totals[s.id];
+              return (
+                <li
+                  key={s.id}
+                  className={cn("flex items-center gap-3 px-4 py-3", !s.active && "opacity-60")}
+                  data-testid="seller-row"
+                >
+                  <div className="min-w-0 flex-1">
+                    <p className="font-medium truncate">
+                      {s.name}
+                      {!s.active && (
+                        <span className="ml-2 rounded-full bg-muted px-2 py-0.5 text-[11px] font-normal text-muted-foreground">
+                          Inativo
+                        </span>
+                      )}
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      {[s.phone, `${t?.total ?? 0} indicações · ${t?.contratou ?? 0} contrataram`]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </p>
+                  </div>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    title="Editar"
+                    onClick={() => {
+                      setEditing(s);
+                      setForm({ name: s.name, phone: s.phone ?? "", active: s.active });
+                    }}
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                  </Button>
+                  <Button size="sm" variant="outline" onClick={() => toggleActive(s)}>
+                    {s.active ? "Desativar" : "Reativar"}
+                  </Button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </DialogContent>
+    </Dialog>
   );
 }

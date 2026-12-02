@@ -1,7 +1,7 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
-import { ArrowLeft, MapPin, Phone, User, Calendar, Clock, Wrench, ExternalLink, Loader2, AlertTriangle } from "lucide-react";
+import { ArrowLeft, MapPin, Phone, User, Calendar, Clock, Wrench, ExternalLink, Loader2, AlertTriangle, Megaphone } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { StatusBadge } from "@/components/StatusBadge";
 import { Button } from "@/components/ui/button";
@@ -12,7 +12,7 @@ import {
 } from "@/lib/orders";
 import { formatDateLongBR } from "@/lib/date";
 import { RouterSwapPanel } from "@/components/operations/RouterSwapPanel";
-import { requiresRouterSwapReason } from "@/lib/operations";
+import { leadSourceLabel, requiresRouterSwapReason } from "@/lib/operations";
 import { EmptyState, SectionCard } from "@/components/app/PageKit";
 
 export const Route = createFileRoute("/_authenticated/ordens/$id")({
@@ -109,6 +109,13 @@ function OrderDetailPage() {
               <InfoCard icon={Clock} label="Horário" value={order.scheduled_time.slice(0, 5)} />
               <InfoCard icon={Phone} label="Telefone" value={formatPhone(order.client_phone)} />
               {technicianName && <InfoCard icon={User} label="Técnico" value={technicianName} />}
+              {order.lead_source && (
+                <InfoCard
+                  icon={Megaphone}
+                  label="Como chegou até nós"
+                  value={[leadSourceLabel(order.lead_source), order.lead_source_detail].filter(Boolean).join(" — ")}
+                />
+              )}
             </dl>
           </SectionCard>
           {requiresRouterSwapReason(order) && <RouterSwapPanel order={order} technicianName={technicianName} />}

@@ -4,7 +4,7 @@
  */
 import { supabase } from "@/integrations/supabase/client";
 import { commercialApi, type ClientInput } from "@/lib/commercial-api";
-import type { Cancellation, Referral, ReferralStatus, RouterSwap } from "@/lib/operations";
+import type { Cancellation, Referral, ReferralStatus, RouterSwap, Seller } from "@/lib/operations";
 import type { ServiceOrder } from "@/lib/orders";
 
 const PAGE = 1000;
@@ -36,6 +36,8 @@ export type ReferralInput = {
   contracted_on: string;
 };
 
+export type SellerInput = { name: string; phone: string; active: boolean };
+
 export type CancellationInput = {
   current_plan: string;
   cancelled_on: string;
@@ -59,11 +61,50 @@ export const operationsApi = {
       (from, to) =>
         supabase
           .from("referrals")
-          .select("*, referrer:clients(*)")
+          .select("*, referrer:clients(*), seller:sellers(*)")
           .order("referred_on", { ascending: false })
           .order("created_at", { ascending: false })
           .range(from, to) as unknown as PromiseLike<{ data: Referral[] | null; error: unknown }>,
     );
+  },
+
+  /**
+   * Indicação feita por vendedor (sem cliente indicador). Mesmas regras de status/contratação.
+   */
+  async saveSellerReferral(sellerId: string, input: ReferralInput, existing?: Referral | null) {
+    const payload = {
+      seller_id: sellerId,
+      referrer_client_id: null,
+      agent_id: input.agent_id || null,
+      referred_name: input.referred_name.trim(),
+      referred_phone: input.referred_phone.trim(),
+      referred_on: input.referred_on,
+      status: input.status,
+      contracted_plan: orNull(input.contracted_plan),
+      new_contract_number: orNull(input.new_contract_number),
+      contracted_on: input.contracted_on || null,
+    };
+    const { error } = existing
+      ? await supabase.from("referrals").update(payload).eq("id", existing.id)
+      : await supabase.from("referrals").insert(payload);
+    if (error) throw error;
+  },
+
+  /* ---------------- Vendedores ---------------- */
+
+  async listSellers(): Promise<Seller[]> {
+    const { data, error } = await supabase.from("sellers").select("*").order("name");
+    if (error) throw error;
+    return data ?? [];
+  },
+
+  /** Sem exclusão (preserva o histórico de indicações): use "active" para desativar. */
+  async saveSeller(input: SellerInput, existing?: Seller | null) {
+    const payload = { name: input.name.trim(), phone: orNull(input.phone), active: input.active };
+    const { error } = existing
+      ? await supabase.from("sellers").update(payload).eq("id", existing.id)
+      : await supabase.from("sellers").insert(payload);
+    if (error) throw error;
   },
 
   /**
@@ -87,6 +128,7 @@ export const operationsApi = {
     // então eles são preservados se o status voltar para "Não contratou".
     const payload = {
       referrer_client_id: c.id,
+      seller_id: null,
       agent_id: input.agent_id || null,
       referred_name: input.referred_name.trim(),
       referred_phone: input.referred_phone.trim(),

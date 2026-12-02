@@ -15,6 +15,8 @@ import {
 import { SERVICE_TYPE_LABELS, type ServiceType } from "@/lib/orders";
 import { getLocalDateInputValue } from "@/lib/date";
 import { PageHeader } from "@/components/app/PageKit";
+import { LEAD_SOURCES, LEAD_SOURCE_DETAIL_LABELS, LEAD_SOURCE_LABELS } from "@/lib/operations";
+import { friendlyDbError } from "@/lib/commercial";
 
 export const Route = createFileRoute("/_authenticated/agendar")({
   component: AgendarPage,
@@ -35,7 +37,10 @@ function AgendarPage() {
     scheduled_time: "09:00",
     technician_id: "",
     notes: "",
+    lead_source: "",
+    lead_source_detail: "",
   });
+  const isInstallation = form.service_type === "instalacao";
 
   useEffect(() => {
     if (role !== "admin") {
@@ -57,6 +62,10 @@ function AgendarPage() {
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    if (isInstallation && !form.lead_source) {
+      toast.error("Informe como o cliente chegou até a VEXFO.");
+      return;
+    }
     setSubmitting(true);
     try {
       const { data: { user } } = await supabase.auth.getUser();
@@ -67,6 +76,9 @@ function AgendarPage() {
         city: form.city || null,
         state: form.state || null,
         notes: form.notes || null,
+        // Origem do cliente: registrada apenas nas instalações (novos clientes).
+        lead_source: isInstallation ? form.lead_source : null,
+        lead_source_detail: isInstallation ? form.lead_source_detail.trim() || null : null,
         created_by: user?.id ?? null,
       };
       const { error } = await supabase.from("service_orders").insert(payload);
@@ -74,7 +86,7 @@ function AgendarPage() {
       toast.success("Serviço agendado com sucesso!");
       navigate({ to: "/ordens" });
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Erro ao agendar");
+      toast.error(err ? friendlyDbError(err) : "Erro ao agendar");
     } finally {
       setSubmitting(false);
     }
@@ -148,6 +160,37 @@ function AgendarPage() {
               </Select>
             </Field>
           </div>
+          {isInstallation && (
+            <div className="grid sm:grid-cols-2 gap-4 rounded-lg border border-primary/25 bg-primary/5 p-4">
+              <Field label="Como o cliente chegou até nós? *">
+                <Select value={form.lead_source} onValueChange={(v) => update("lead_source", v)}>
+                  <SelectTrigger aria-label="Como o cliente chegou até nós">
+                    <SelectValue placeholder="Selecione" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {LEAD_SOURCES.map((k) => (
+                      <SelectItem key={k} value={k}>{LEAD_SOURCE_LABELS[k]}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </Field>
+              {form.lead_source && (
+                <Field label={LEAD_SOURCE_DETAIL_LABELS[form.lead_source] ?? "Detalhe"}>
+                  <Input
+                    value={form.lead_source_detail}
+                    onChange={(e) => update("lead_source_detail", e.target.value)}
+                    placeholder={
+                      form.lead_source === "indicacao"
+                        ? "Nome do cliente ou vendedor (opcional)"
+                        : form.lead_source === "redes_sociais"
+                          ? "Instagram, Facebook, WhatsApp... (opcional)"
+                          : "Opcional"
+                    }
+                  />
+                </Field>
+              )}
+            </div>
+          )}
           <div className="grid sm:grid-cols-2 gap-4">
             <Field label="Data *">
               <Input type="date" required value={form.scheduled_date} onChange={(e) => update("scheduled_date", e.target.value)} />

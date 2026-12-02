@@ -23,11 +23,13 @@ import {
   referralIndicators,
   referralPlans,
   referralsByAgent,
+  referralsBySeller,
   routerSwapDate,
   routerSwapReasonText,
   routerSwapsByReason,
   type Cancellation,
   type Referral,
+  type ReferralKind,
   type RouterSwapEntry,
 } from "@/lib/operations";
 import { SERVICE_STATUS_LABELS } from "@/lib/orders";
@@ -55,22 +57,34 @@ export type ReferralReportInput = {
   period: string;
   referrals: Referral[];
   agentName: NameOf;
+  /** "cliente" (padrão): indicações de clientes; "vendedor": indicações de vendedores. */
+  kind?: ReferralKind;
   generatedAt?: Date;
 };
 
-function referralColumns(agentName: NameOf): PdfColumn<Referral>[] {
-  const fixed = 56 + 116 + 110 + 82 + 62;
-  return [
+function referralColumns(agentName: NameOf, kind: ReferralKind): PdfColumn<Referral>[] {
+  const bySeller = kind === "vendedor";
+  const fixed = 56 + 116 + 110 + (bySeller ? 0 : 82) + 62;
+  const columns: PdfColumn<Referral>[] = [
     {
       label: "Data da indicação",
       width: 56,
       cell: (r) => [{ text: formatDateBR(r.referred_on), bold: true }],
     },
-    {
-      label: "Cliente que indicou",
-      width: 116,
-      cell: (r) => clientParas(r.referrer?.name, r.referrer?.client_code),
-    },
+    bySeller
+      ? {
+          label: "Vendedor",
+          width: 116,
+          cell: (r) => [
+            { text: t(r.seller?.name) || "Vendedor não informado", bold: true },
+            ...(r.seller?.phone ? [{ text: `Tel.: ${t(r.seller.phone)}` }] : []),
+          ],
+        }
+      : {
+          label: "Cliente que indicou",
+          width: 116,
+          cell: (r) => clientParas(r.referrer?.name, r.referrer?.client_code),
+        },
     {
       label: "Novo cliente indicado",
       width: 110,
@@ -108,6 +122,7 @@ function referralColumns(agentName: NameOf): PdfColumn<Referral>[] {
           : [{ text: "—", color: PDF_COLORS.muted }],
     },
   ];
+  return bySeller ? columns.filter((c) => c.label !== "Agente responsável") : columns;
 }
 
 export function buildReferralsReportPdf(input: ReferralReportInput, logo: PdfLogo | null) {
@@ -115,12 +130,15 @@ export function buildReferralsReportPdf(input: ReferralReportInput, logo: PdfLog
     (a, b) =>
       a.referred_on.localeCompare(b.referred_on) || a.created_at.localeCompare(b.created_at),
   );
+  const kind = input.kind ?? "cliente";
+  const bySeller = kind === "vendedor";
   const ind = referralIndicators(list);
-  const byAgent = referralsByAgent(list, input.agentName);
+  const byAgent = bySeller ? referralsBySeller(list) : referralsByAgent(list, input.agentName);
   const plans = referralPlans(list);
+  const groupLabel = bySeller ? "Vendedor" : "Agente";
 
   const report = createPdfReport({
-    title: "Relatório de Indicações",
+    title: bySeller ? "Relatório de Indicações por Vendedores" : "Relatório de Indicações",
     period: input.period,
     logo,
     generatedAt: input.generatedAt,
@@ -131,12 +149,12 @@ export function buildReferralsReportPdf(input: ReferralReportInput, logo: PdfLog
     { label: "Contrataram", value: ind.contratou },
     { label: "Não contrataram", value: ind.naoContratou },
     { label: "Taxa de conversão", value: formatPercent(ind.conversao) },
-    { label: "Agentes com indicações", value: byAgent.length },
+    { label: `${groupLabel}s com indicações`, value: byAgent.length },
   ]);
   report.summaryPair(
     {
-      title: "Indicações por agente",
-      headers: ["Agente", "Qtd.", "Contrataram"],
+      title: `Indicações por ${groupLabel.toLowerCase()}`,
+      headers: [groupLabel, "Qtd.", "Contrataram"],
       rows: byAgent.map((a) => ({
         label: a.label,
         value: a.count,
@@ -158,7 +176,7 @@ export function buildReferralsReportPdf(input: ReferralReportInput, logo: PdfLog
   );
   report.heading("Detalhamento das indicações");
   const ind_ = (n: number) => plural(n, "indicação", "indicações");
-  const columns = referralColumns(input.agentName);
+  const columns = referralColumns(input.agentName, kind);
   report.tableSection({
     title: "Indicações que contrataram",
     countLabel: ind_(ind.contratou),
@@ -376,7 +394,10 @@ export function buildRouterSwapsReportPdf(input: RouterSwapReportInput, logo: Pd
 
 export async function downloadReferralsReportPdf(input: ReferralReportInput) {
   const logo = await loadVexfoLogo();
-  downloadPdfBytes(buildReferralsReportPdf(input, logo), pdfFileName(input.period, "indicacoes"));
+  downloadPdfBytes(
+    buildReferralsReportPdf(input, logo),
+    pdfFileName(input.period, input.kind === "vendedor" ? "indicacoes-vendedores" : "indicacoes"),
+  );
 }
 
 export async function downloadCancellationsReportPdf(input: CancellationReportInput) {

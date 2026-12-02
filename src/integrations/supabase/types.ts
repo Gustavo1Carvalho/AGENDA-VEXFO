@@ -296,7 +296,8 @@ export type Database = {
           referred_name: string
           referred_on: string
           referred_phone: string
-          referrer_client_id: string
+          referrer_client_id: string | null
+          seller_id: string | null
           status: Database["public"]["Enums"]["referral_status"]
           updated_at: string
         }
@@ -311,7 +312,8 @@ export type Database = {
           referred_name: string
           referred_on?: string
           referred_phone: string
-          referrer_client_id: string
+          referrer_client_id?: string | null
+          seller_id?: string | null
           status?: Database["public"]["Enums"]["referral_status"]
           updated_at?: string
         }
@@ -326,7 +328,8 @@ export type Database = {
           referred_name?: string
           referred_on?: string
           referred_phone?: string
-          referrer_client_id?: string
+          referrer_client_id?: string | null
+          seller_id?: string | null
           status?: Database["public"]["Enums"]["referral_status"]
           updated_at?: string
         }
@@ -336,6 +339,13 @@ export type Database = {
             columns: ["referrer_client_id"]
             isOneToOne: false
             referencedRelation: "clients"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "referrals_seller_id_fkey"
+            columns: ["seller_id"]
+            isOneToOne: false
+            referencedRelation: "sellers"
             referencedColumns: ["id"]
           },
         ]
@@ -384,6 +394,36 @@ export type Database = {
           },
         ]
       }
+      sellers: {
+        Row: {
+          active: boolean
+          created_at: string
+          created_by: string | null
+          id: string
+          name: string
+          phone: string | null
+          updated_at: string
+        }
+        Insert: {
+          active?: boolean
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          name: string
+          phone?: string | null
+          updated_at?: string
+        }
+        Update: {
+          active?: boolean
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          name?: string
+          phone?: string | null
+          updated_at?: string
+        }
+        Relationships: []
+      }
       service_orders: {
         Row: {
           address: string
@@ -394,6 +434,8 @@ export type Database = {
           created_at: string
           created_by: string | null
           id: string
+          lead_source: string | null
+          lead_source_detail: string | null
           neighborhood: string
           notes: string | null
           reference: string | null
@@ -415,6 +457,8 @@ export type Database = {
           created_at?: string
           created_by?: string | null
           id?: string
+          lead_source?: string | null
+          lead_source_detail?: string | null
           neighborhood: string
           notes?: string | null
           reference?: string | null
@@ -436,6 +480,8 @@ export type Database = {
           created_at?: string
           created_by?: string | null
           id?: string
+          lead_source?: string | null
+          lead_source_detail?: string | null
           neighborhood?: string
           notes?: string | null
           reference?: string | null
